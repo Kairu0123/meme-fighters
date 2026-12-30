@@ -2,13 +2,20 @@
 (function(){
 const NAME={mason:'Boss Mason',bulalo:'Bulalord'},SPEED=3.0,RUN=6.6,EDGE=9.5,NEAR=1.25,ROUND=60;
 // reach in metres, stun in seconds, low = goes over a crouching fighter
-const HIT={punch:{dmg:6,reach:2.15,stun:.3,push:1.6,high:1},kick:{dmg:10,reach:2.6,stun:.5,push:3.4},power:{dmg:16,reach:2.6,stun:.6,push:5,down:1,chip:.2,cost:25},launch:{dmg:7,reach:2.15,stun:.7,push:1.2,chip:0,up:1},ultimate:{dmg:25,reach:99,stun:.6,push:4,down:1,chip:.2,cost:100}},TIER={punch:1,kick:2,launch:2,power:3,ultimate:4};
+const HIT={punch:{dmg:6,reach:2.15,stun:.3,push:1.6,high:1},kick:{dmg:10,reach:2.6,stun:.5,push:3.4},power:{dmg:16,reach:2.6,stun:.6,push:5,down:1,chip:.2,cost:25},launch:{dmg:7,reach:2.15,stun:.7,push:1.2,chip:0,up:1},ultimate:{dmg:25,reach:99,stun:.6,push:4,down:1,chip:.2,cost:100},
+ // directions: over = crouching can't block it, low = standing can't block it, anti = catches jumpers, body = folds them over
+ fpunch:{dmg:9,reach:2.35,stun:.46,push:2.2},bpunch:{dmg:9,reach:2.2,stun:.42,push:2,anti:1},rpunch:{dmg:10,reach:2.45,stun:.5,push:5.2,body:1},
+ fkick:{dmg:11,reach:2.6,stun:.5,push:5},bkick:{dmg:9,reach:2.45,stun:.5,push:2.6},dkick:{dmg:7,reach:2.55,stun:.6,push:1.6,down:1,low:1},rkick:{dmg:12,reach:2.75,stun:.6,push:4.6,down:1}},
+KIND=MemeRig.KIND,OWN={mason:{fpunch:{over:1}},bulalo:{fpunch:{body:1,reach:2.6,push:3},rkick:{low:1,dmg:9,push:2.4}}},
+TIER={punch:1,kick:2,launch:2,power:3,ultimate:4};for(const k in KIND)TIER[k]=TIER[KIND[k]];
+// joystick + button: which attack comes out. A dash or a run beats the direction; in the air there is only the plain punch and kick
+const command=(o,I,face)=>{const b=I.buf;if(b!=='punch'&&b!=='kick'||o.air)return b;const c=b==='punch'?'punch':'kick';if(o.dash>0&&o.dd>0||o.run)return'r'+c;if(I.y<-.5)return b==='punch'?'launch':'dkick';const d=I.x*face;return d>.5?'f'+c:d<-.5?'b'+c:b};
 // a hit that connects can flow into another move: punch, kick, punch, kick. The fourth hit always knocks down
 // dash: seconds, distance. Same timing as Ryu's in Street Fighter 6 (19 and 23 frames); going back is slower and shorter.
 const DASH={f:[.317,2.0],b:[.383,1.5]};
 // launcher, then up to three hits in the air; the last one slams them into the road, so nobody is ever stuck in it
-const ROOM={mason:{kick:1.95,punch:1.5,power:1.45,launch:1.3},bulalo:{kick:2.05,punch:1.5,power:1.4,launch:1.3}},AIRHITS=3,ROLL=.46;
-const CHAIN=4,chains=(a,b)=>b==='launch'?a==='punch'||a==='kick':b==='power'||b==='ultimate'?TIER[b]>TIER[a]:(a==='punch'||a==='kick')&&a!==b;
+const ROOM={mason:{kick:1.95,punch:1.5,power:1.45,launch:1.3},bulalo:{kick:2.05,punch:1.5,power:1.4,launch:1.3}},room=(w,m)=>ROOM[w][m]||({fkick:1.9,bkick:1.7,dkick:1.85,fpunch:1.5,bpunch:1.25})[m]||0,AIRHITS=3,ROLL=.46;
+const CHAIN=4,chains=(a,b)=>{a=KIND[a]||a;b=KIND[b]||b;return b==='launch'?a==='punch'||a==='kick':b==='power'||b==='ultimate'?TIER[b]>TIER[a]:(a==='punch'||a==='kick')&&a!==b};
 // seconds before standing at which each stage of getting up starts
 const GETUP={mason:[['situp',.80,.24],['kneel',.46,.25],['rise',.17,.18]],bulalo:[['situp',.60,.18],['kneel',.34,.18],['rise',.12,.13]]},LIE={mason:1.12,bulalo:.88},
 // a blocked hit still shoves: how fast the blocker slides back, by move and by who throws it
@@ -34,16 +41,16 @@ function roll(w,o,f,dt){const k=1-o.roll/ROLL,fwd=o.rd===(Math.sign(S[other(w)].
  o.roll-=dt;o.x+=o.rd*2.7/ROLL*(1.35-.7*k)*dt;if(o.roll<=0){o.roll=0;f.setBase('guard',.16);f.thud(1.2);X.dust(o.x,3)}}
 function attack(w,m){const o=S[w],h=HIT[m];if((h.cost||0)>o.mt||F[other(w)].move==='ultimate'&&F[other(w)].step)return false;o.mt-=h.cost||0;o.hitDone=false;if(o.dash>0){if(o.dd>0)o.vx+=(Math.sign(S[other(w)].x-o.x)||1)*4.2;o.dash=0}if(o.run){o.vx+=(Math.sign(S[other(w)].x-o.x)||1)*5;o.run=false}o.n=(o.n||0)+1;if(m==='ultimate'){const e=other(w);if(S[e].down<=0)F[e].setBase('guard',.1,true);S[e].vx=0;o.y=0;o.vy=0;o.air=false}F[w].airb=o.air||o.y>.3;X.play(w,m);return true}
 // called at the moment a move reaches full stretch
-function hit(f,step){if(!on||step.quiet||!step.hit)return;const w=f.who,e=other(w),o=S[w],t=S[e],m=f.move,h=HIT[m];if(!h||!live)return;const g=F[e],d=Math.abs(o.x-t.x),low=(g.base==='crouch'||g.base==='lowblock');
- const jug=t.flying&&t.jug>0&&o.y>.4&&(m==='punch'||m==='kick');
- if(m!=='ultimate'&&(g.move==='ultimate'&&g.step||d>h.reach+(jug?.5:0)||t.safe>0||t.down>0&&!jug||Math.abs(o.y-t.y)>1.5||(h.high&&low&&!o.air)))return;
- o.hitDone=true;const I=e===me?inp:ai,dir=Math.sign(t.x-o.x)||1,back=I.x*dir>.35,block=back&&!busy(e)&&!t.air&&t.st<=0&&!(t.dash>0);t.dash=0;let dm=h.dmg*f.power*(m==='kick'?(w==='mason'?.92:1.14):1);   // the flying kick is riskier than the standing one, so it hits harder
+function hit(f,step){if(!on||step.quiet||!step.hit)return;const w=f.who,e=other(w),o=S[w],t=S[e],m=f.move,K=KIND[m]||m,h=OWN[w][m]?Object.assign({},HIT[m],OWN[w][m]):HIT[m];if(!h||!live)return;const g=F[e],d=Math.abs(o.x-t.x),low=(g.base==='crouch'||g.base==='lowblock');
+ const jug=t.flying&&t.jug>0&&o.y>.4&&(K==='punch'||K==='kick');
+ if(m!=='ultimate'&&(g.move==='ultimate'&&g.step||d>h.reach+(jug?.5:0)||t.safe>0||t.down>0&&!jug||Math.abs(o.y-t.y)>(h.anti?2.7:1.5)||(h.high&&low&&!o.air)))return;
+ o.hitDone=true;const I=e===me?inp:ai,dir=Math.sign(t.x-o.x)||1,back=I.x*dir>.35,block=back&&!busy(e)&&!t.air&&t.st<=0&&!(t.dash>0)&&!(h.over&&I.y<-.4)&&!(h.low&&I.y>=-.4);t.dash=0;let dm=h.dmg*f.power*(K==='kick'?(w==='mason'?.92:1.14):1);   // the flying kick is riskier than the standing one, so it hits harder
  if(o.combo&&t.st>0)dm*=Math.max(.5,1-.12*o.combo);if(jug)dm*=.75;
- if(block){dm*=h.chip||0;t.st=m==='punch'?.24:.34;t.cp=0;g.setBase(I.y<-.4?'lowblock':'block',.05,true);g.whip('block',(m==='punch'?.8:1.25)*HEAVY[w]);g.stag=0;t.blocked=1;t.vx=dir*SHOVE[m]*HEAVY[w];t.shk=.05;t.slide=.3;if(m!=='punch')X.jolt(.03*HEAVY[w]);if(Math.abs(t.x)>EDGE-.6&&m!=='ultimate')o.vx-=dir*SHOVE[m]*.8;X.spark(f,'block',dir);MemeVoice.fx('block',.5)}
- else{o.combo=t.st>0?o.combo+1:1;t.blocked=0;const fall=h.up||jug||h.down||o.combo>=4||t.air||(m==='kick'&&o.combo>=3);t.st=h.stun+(m==='punch'?.05:0);t.vx=dir*(m==='punch'?(w==='mason'?3.3:2.6):h.push);t.shk=fall?.13:.08;g.struck(fall?'fly':m==='punch'?'hurt':'fold',m==='kick'?'mid':'high',(m==='punch'?(w==='mason'?1.2:1.0):1.2)*Math.min(1.3,f.power));if(fall){const hv=m==='power'||m==='ultimate'||jug&&t.jug<=1||t.down>0;t.hard=hv?1.25:1;t.goal=!h.up&&!(jug&&t.jug>1)&&X.stage3&&(hv||m==='kick')?X.stage3.near(t.x+dir*h.push*.22,hv?2.3:1.3):null;t.down=LIE[e];t.flying=true;t.bounce=true;t.air=false;t.vy=m==='kick'?5.2:4.4;t.vx=dir*h.push*.9;t.y=Math.max(t.y,.05);
+ if(block){dm*=h.chip||0;t.st=K==='punch'?.24:.34;t.cp=0;g.setBase(I.y<-.4?'lowblock':'block',.05,true);g.whip('block',(K==='punch'?.8:1.25)*HEAVY[w]);g.stag=0;t.blocked=1;t.vx=dir*SHOVE[K]*HEAVY[w];t.shk=.05;t.slide=.3;if(K!=='punch')X.jolt(.03*HEAVY[w]);if(Math.abs(t.x)>EDGE-.6&&m!=='ultimate')o.vx-=dir*SHOVE[K]*.8;X.spark(f,'block',dir);MemeVoice.fx('block',.5)}
+ else{o.combo=t.st>0?o.combo+1:1;t.blocked=0;const fall=h.up||jug||h.down||o.combo>=4||t.air||(K==='kick'&&o.combo>=3);t.st=h.stun+(K==='punch'?.05:0);t.vx=dir*(m==='punch'?(w==='mason'?3.3:2.6):h.push);t.shk=fall?.13:.08;g.struck(fall?'fly':K==='punch'&&!h.body?'hurt':'fold',K==='kick'||h.body?'mid':'high',(K==='punch'?(w==='mason'?1.2:1.0):1.2)*Math.min(1.3,f.power));if(fall){const hv=m==='power'||m==='rkick'&&!h.low||m==='ultimate'||jug&&t.jug<=1||t.down>0;t.hard=hv?1.25:1;t.goal=!h.up&&!(jug&&t.jug>1)&&X.stage3&&(hv||K==='kick')?X.stage3.near(t.x+dir*h.push*.22,hv?2.3:1.3):null;t.down=LIE[e];t.flying=true;t.bounce=true;t.air=false;t.vy=h.low?3.4:K==='kick'?5.2:4.4;t.vx=dir*h.push*.9;t.y=Math.max(t.y,.05);
    if(h.up){t.jug=AIRHITS;t.vy=9.4;t.vx=dir*.5;t.shk=.1;MemeVoice.fx('ooh',.5)}   // straight up, high enough to follow
    else if(jug){t.jug--;o.airN=(o.airN||0)+1;if(t.jug>0){t.vy=4.6;t.vx=dir*.7;o.vy=4.6;const gp=Math.abs(t.x-o.x);o.jx=dir*(.35+Math.max(0,gp-.95)*3.2)}else{t.vy=-13;t.vx=dir*4.5;o.vy=2.2;o.jx=0;X.jolt(.09);MemeVoice.call('air');MemeVoice.fx('cheer',.4)}}
-   else{t.jug=0;o.combo=0}if(h.up)o.airN=0}X.spark(f,fall?'heavy':m,dir);MemeVoice.fx(h.dmg*f.power>9?'heavy':'hit',.7)}
+   else{t.jug=0;o.combo=0}if(h.up)o.airN=0}X.spark(f,fall?'heavy':K,dir);MemeVoice.fx(h.dmg*f.power>9?'heavy':'hit',.7)}
  t.hp=Math.max(0,t.hp-dm);o.mt=Math.min(100,o.mt+(block?3:h.dmg*1.3));t.mt=Math.min(100,t.mt+h.dmg*.9);if(m!=='ultimate')g.freeze=f.freeze;if(t.hp<=0){t.down=9;if(!t.flying){t.flying=t.bounce=true;t.vy=5.6;t.vx=dir*4;t.y=.05;t.shk=.15;g.struck('fly','high',1.2)}}buzz(block?8:18+h.dmg)}
 const buzz=n=>{if(matchMedia('(pointer:coarse)').matches&&navigator.vibrate)try{navigator.vibrate(n)}catch(e){}};
 function drive(w,I,dt){const f=F[w],o=S[w],e=S[other(w)],face=Math.sign(e.x-o.x)||1;o.safe=Math.max(0,o.safe-dt);o.dcd=Math.max(0,o.dcd-dt);if(o.st>0||o.down>0)o.dash=0;if(I.bt>0&&!(f.freeze>0)&&(I.bt-=dt)<=0)I.buf='';
@@ -62,8 +69,8 @@ function drive(w,I,dt){const f=F[w],o=S[w],e=S[other(w)],face=Math.sign(e.x-o.x)
  if(live&&busy(w)&&f.move==='launch'&&f.landed&&e.flying&&e.jug>0&&(I.y>.5||I.buf==='punch'||I.buf==='kick')){f.setBase('jump',.06,true);o.air=true;o.pre=0;o.y=.02;o.vy=Math.max(7.5,Math.min(11.2,Math.sqrt(2*22*Math.max(1.2,e.y+Math.max(0,e.vy)*.16+.35))));o.jx=face*Math.max(0,Math.abs(e.x-o.x)+.12-.90)*3.4;f.thud(2);X.dust(o.x,6);X.jolt(.04);I.buf='';o.chase=.14;return}
  if(o.chase>0)o.chase-=dt;
  // a move that connected can be cancelled into a stronger one
- if(I.buf&&live&&!(o.chase>0)){const m=I.buf==='punch'&&I.y<-.5&&!o.air?'launch':I.buf,can=free(w)&&!(o.dash>0&&o.dd<0)&&!(o.air&&(m==='power'||m==='launch'))||(busy(w)&&o.hitDone&&f.landed&&chains(f.move,m)&&(o.combo<CHAIN||TIER[m]>2||e.flying&&e.jug>0&&o.air)&&o.st<=0&&o.down<=0);const link=busy(w);if(can){f.quick=link;if(link&&!o.air){const gap=Math.abs(e.x-o.x);if(gap>1.75)o.vx+=face*Math.min(9,(gap-1.75)*8)}}if(can&&attack(w,m)){I.buf='';return}}
- const kicking=busy(w)&&f.move==='kick'&&w==='bulalo';if(o.fk&&!kicking&&!o.air){f.thud(2.4);X.dust(o.x,4);X.jolt(.03)}o.fk=kicking;
+ if(I.buf&&live&&!(o.chase>0)){const m=command(o,I,face),can=free(w)&&!(o.dash>0&&o.dd<0)&&!(o.air&&(m==='power'||m==='launch'))||(busy(w)&&o.hitDone&&f.landed&&chains(f.move,m)&&(o.combo<CHAIN||TIER[m]>2||e.flying&&e.jug>0&&o.air)&&o.st<=0&&o.down<=0);const link=busy(w);if(can){f.quick=link;if(link&&!o.air){const gap=Math.abs(e.x-o.x);if(gap>1.75)o.vx+=face*Math.min(9,(gap-1.75)*8)}}if(can&&attack(w,m)){I.buf='';return}}
+ const kicking=busy(w)&&(f.move==='kick'&&w==='bulalo'||f.move==='rkick'&&w==='mason');if(o.fk&&!kicking&&!o.air){f.thud(2.4);X.dust(o.x,4);X.jolt(.03)}o.fk=kicking;
  if(o.pre>0){if(!free(w))o.pre=0;else if((o.pre-=dt)<=0){o.air=true;o.vy=7.2;f.setBase('jump',.07);X.dust(o.x,3)}}
  else if(o.land>0&&free(w)){if((o.land-=dt)<=0)f.setBase('guard',.2)}
  else if(o.air){o.vy-=(o.vy<0?36:22)*dt;o.y+=o.vy*dt;o.x+=o.jx*dt;if(o.y<=0){const v=-o.vy;o.y=0;o.air=false;o.land=v>5?.085:.05;f.thud(v*.36);X.dust(o.x,v>5?6:3);X.jolt(v>5?(w==='mason'?.06:.04):.015);if(v>5)MemeVoice.fx('block',.3);if(free(w))f.setBase(v>5?'crouch':'guard',.05)}}
@@ -84,7 +91,7 @@ function drive(w,I,dt){const f=F[w],o=S[w],e=S[other(w)],face=Math.sign(e.x-o.x)
  if(o.slide>0){o.slide-=dt;if((o.scr=(o.scr||0)-dt)<=0&&Math.abs(o.vx)>1){o.scr=.05;X.scrape(w)}}
  o.x+=o.vx*dt;o.vx*=Math.exp(-dt*(o.slide>0?5.5:7));
  // a kick needs room: while it winds up both give a little ground, so the leg never swings through a body
- if(busy(w)&&!f.landed&&!o.air&&ROOM[w][f.move]&&!e.flying){const need=ROOM[w][f.move]-Math.abs(e.x-o.x);if(need>0){const v=Math.min(need,dt*9);o.x=Math.max(-EDGE,Math.min(EDGE,o.x-face*v*.7));e.x=Math.max(-EDGE,Math.min(EDGE,e.x+face*v*.3))}}}
+ if(busy(w)&&!f.landed&&!o.air&&room(w,f.move)&&!e.flying){const need=room(w,f.move)-Math.abs(e.x-o.x);if(need>0){const v=Math.min(need,dt*9);o.x=Math.max(-EDGE,Math.min(EDGE,o.x-face*v*.7));e.x=Math.max(-EDGE,Math.min(EDGE,e.x+face*v*.3))}}}
 // The computer player. Its feet and its fists follow two separate plans at the same time, so it can creep in, dash, fake or back
 // off while it picks its moment to swing. Plans it used lately become less likely, its mood changes every few seconds, and it
 // watches what the opponent does most. It sees everything a moment late, like a person.
@@ -96,7 +103,7 @@ const mind={},rn=(a,b)=>a+Math.random()*(b-a);
 function pick(t){let n=0,k;for(k in t)n+=t[k];n*=Math.random();for(k in t)if((n-=t[k])<=0)return k;return k}
 function brain(w,I,dt){const o=S[w],v=other(w),e=S[v],L=LIKE[w],late=mode==='pvc'?.3-.05*round:.2;
  const m=mind[w]||(mind[w]={seen:[],feet:[],ft:0,fists:[],ht:rn(.2,.9),met:null,used:{},mood:{},mt:0,calm:0,saw:{punch:1,kick:1,power:.5}});
- m.seen.push({t:clk,d:Math.abs(o.x-e.x),step:busy(v)?F[v].move:'',n:e.n||0,open:e.st>0&&e.down<=0,down:e.down>0,air:e.air,dash:e.dash>0&&e.dd>0,miss:busy(v)&&!!F[v].landed&&!e.hitDone&&F[v].move!=='taunt'});while(m.seen.length>1&&m.seen[1].t<=clk-late)m.seen.shift();
+ m.seen.push({t:clk,d:Math.abs(o.x-e.x),step:busy(v)?KIND[F[v].move]||F[v].move:'',raw:busy(v)?F[v].move:'',n:e.n||0,open:e.st>0&&e.down<=0,down:e.down>0,air:e.air,dash:e.dash>0&&e.dd>0,miss:busy(v)&&!!F[v].landed&&!e.hitDone&&F[v].move!=='taunt'});while(m.seen.length>1&&m.seen[1].t<=clk-late)m.seen.shift();
  const s=m.seen[0],d=Math.abs(o.x-e.x),to=Math.sign(e.x-o.x)||1,walk=(...p)=>{m.feet=p;m.ft=0},swing=(...p)=>{m.fists=p;m.ht=0};
  if((m.mt-=dt)<=0){m.mt=rn(1.8,4.5);m.mood={};for(const k in L)m.mood[k]=Math.exp(rn(-.8,.8));m.mood.rate=rn(.65,1.45)}   // a new mood
  const choose=t=>{const W={};for(const k in t)W[k]=t[k]*(L[k]||1)*(m.mood[k]||1)/(1+2.5*(m.used[k]||0));const k=pick(W);for(const q in m.used)m.used[q]*=.72;m.used[k]=(m.used[k]||0)+1;return k};
@@ -107,9 +114,9 @@ function brain(w,I,dt){const o=S[w],v=other(w),e=S[v],L=LIKE[w],late=mode==='pvc
  if(o.st>0||o.down>0){m.feet=[];m.fists=[];m.ft=0;m.ht=rn(.05,.4);I.x=I.y=0;return}
  // an attack is coming: decide once what to do about it, leaning on what this opponent likes to throw
  if(s.step&&s.step!=='taunt'&&s.n!==m.met&&s.d<3.1){m.met=s.n;for(const k in m.saw)m.saw[k]*=.85;if(s.step in m.saw)m.saw[s.step]++;const T=m.saw.punch+m.saw.kick+m.saw.power,P=m.saw.punch/T;
-  if(!busy(w)){const k=pick({block:L.guard*10,duck:s.step==='punch'?1+3*P:.2,backdash:s.step==='punch'?.7:1.6,jump:s.step==='kick'?.9:.3,trade:1,nothing:3.2});if(k==='block'){walk(['back',rn(.35,.6)]);m.fists=[];m.ht=rn(.3,.5)}else if(k==='duck'){walk(['duck',rn(.28,.42)]);swing(['wait',.3],[pick({punch:2,kick:1}),.3])}else if(k==='backdash')walk(['dashB',.36]);else if(k==='jump')walk(['jump',.1]);else if(k==='trade')swing(['punch',.3])}}
+  if(!busy(w)){const k=pick({block:L.guard*10,duck:s.step==='punch'?1+3*P:.2,backdash:s.step==='punch'?.7:1.6,jump:s.step==='kick'?.9:.3,trade:1,nothing:3.2});if(k==='block'){const lo=s.raw==='dkick'||s.raw==='rkick'&&v==='bulalo';walk([Math.random()<(lo?(mode==='pvc'?.4:.55):.12)?'low':'back',rn(.35,.6)]);m.fists=[];m.ht=rn(.3,.5)}else if(k==='duck'){walk(['duck',rn(.28,.42)]);swing(['wait',.3],[pick({punch:2,dkick:1.6,bpunch:1}),.3])}else if(k==='backdash')walk(['dashB',.36]);else if(k==='jump')walk(['jump',.1]);else if(k==='trade')swing(['punch',.3])}}
  // they swung and missed, or they are open after a hit: make them pay, never with the same string twice in a row
- const string=n=>{let k=Math.random()<.5?'punch':'kick';const p=[];for(let i=0;i<n;i++){p.push([k,i?rn(.28,.36):.14]);k=k==='punch'?'kick':'punch'}if(o.mt>=25&&Math.random()<.32)p[p.length-1]=['power',.3];else if(n>1&&Math.random()<.3)p[p.length-1]=['launch',.35];return p};
+ const string=n=>{let k=Math.random()<.5?'punch':'kick';const p=[];for(let i=0;i<n;i++){p.push([k,i?rn(.28,.36):.14]);k=k==='punch'?'kick':'punch'}if(o.mt>=25&&Math.random()<.32)p[p.length-1]=['power',.3];else if(n>1&&Math.random()<.3)p[p.length-1]=[pick({launch:3,dkick:2,fkick:1.4,bkick:1}),.35];return p};
  if(s.miss&&s.n!==m.paid&&d<3.7){m.paid=s.n;if(Math.random()<.6){if(d>2.4)walk([d>2.9?'dashF':'come',d>2.9?.2:.12]);swing(['wait',d>2.4?.1:.01],...string(1+Math.floor(rn(0,3))))}}
  else if(s.open&&d<2.4&&!m.fists.length&&!busy(w)&&s.n+'/'+(e.hp|0)!==m.saw.last){m.saw.last=s.n+'/'+(e.hp|0);if(Math.random()<.75)swing(...string(1+Math.floor(rn(0,4))))}
  m.calm=s.step||busy(w)?0:m.calm+dt;
@@ -126,7 +133,7 @@ function brain(w,I,dt){const o=S[w],v=other(w),e=S[v],L=LIKE[w],late=mode==='pvc
     else if(k==='press')walk(['come',.42*q],['back',rn(.06,.16)],['come',.26*q],['wait',rn(0,.2)]);
     else if(k==='fake')walk(['come',.18*q],['back',.24*q],['wait',rn(0,.25)]);
     else if(k==='bait')walk(['dashF',.33],['back',rn(.18,.42)]);
-    else if(k==='charge'){walk(['dashF',.33],['wait',.1]);if(d<4.4)swing(['wait',rn(.14,.28)],...string(1+Math.floor(rn(0,3))))}
+    else if(k==='charge'){walk(['dashF',.33],['wait',.1]);if(d<4.4)Math.random()<.5?swing(['wait',rn(.12,.24)],[pick({rpunch:1.3,rkick:1}),.4]):swing(['wait',rn(.14,.28)],...string(1+Math.floor(rn(0,3))))}
     else if(k==='run')walk(['run',rn(.2,.5)],['wait',.08]);
     else if(k==='back')walk(['back',.26*q],['wait',rn(.02,.2)]);
     else if(k==='backdash')walk(['dashB',.4],...(Math.random()<.4?[['wait',rn(.05,.3)],['dashF',.33]]:[]));
@@ -134,14 +141,14 @@ function brain(w,I,dt){const o=S[w],v=other(w),e=S[v],L=LIKE[w],late=mode==='pvc
     else if(k==='duck')walk(['duck',rn(.2,.45)]);
     else if(k==='jump')walk(['jump',.12]);
     else walk(['wait',rn(.15,.6)])}}
-  if(m.feet.length){const[a,n]=m.feet.shift();m.ft=n;if(a==='come')I.x=to;else if(a==='back')I.x=-to;else if(a==='duck')I.y=-1;else if(a==='dashF')I.dash=1;else if(a==='dashB')I.dash=-1;else if(a==='run'){I.x=to;o.run=true}else if(a==='jump'){I.y=1;I.x=d>2.2||EDGE-Math.abs(o.x)<1.6?to:-to}}}
+  if(m.feet.length){const[a,n]=m.feet.shift();m.ft=n;if(a==='come')I.x=to;else if(a==='back')I.x=-to;else if(a==='duck')I.y=-1;else if(a==='low'){I.x=-to;I.y=-1}else if(a==='dashF')I.dash=1;else if(a==='dashB')I.dash=-1;else if(a==='run'){I.x=to;o.run=true}else if(a==='jump'){I.y=1;I.x=d>2.2||EDGE-Math.abs(o.x)<1.6?to:-to}}}
  // fists
  if((m.ht-=dt)<=0){
-  if(m.fists.length){const[a,n]=m.fists.shift();m.ht=n;if(a!=='wait')press(I,a);if(!m.fists.length)m.ht+=rn(.15,.75)/(L.rate*(m.mood.rate||1))}
+  if(m.fists.length){const[a,n]=m.fists.shift();m.ht=n;if(a==='punch'||a==='kick')I.x=I.y=0;if(a!=='wait')press(I,a);if(!m.fists.length)m.ht+=rn(.15,.75)/(L.rate*(m.mood.rate||1))}
   else if(!busy(w)&&!s.down&&!(o.dash>0&&o.dd<0)){const hot=1+Math.min(2,m.calm*.5);
    if(o.mt>=100&&!busy(v)&&Math.random()<.22)swing(['ultimate',.3]);
-   else if(d<2.1)swing(...(({jab:()=>[['punch',.3]],kick:()=>[['kick',.35]],string:()=>string(2+Math.floor(rn(0,3))),power:()=>[['power',.4]],up:()=>[['launch',.45]],late:()=>[['wait',rn(.1,.35)],...string(1)]})[choose({jab:2,kick:1.6,string:3,late:1.4,up:1.1,power:o.mt>=25&&(o.mt<75||Math.random()<.4)?1.3:0})])());
-   else if(d<2.75&&Math.random()<.5*hot)swing(...(({poke:()=>[['kick',.35]],far:()=>[['power',.4]],whiff:()=>[['punch',.4]]})[choose({poke:4,far:o.mt>=25&&o.mt<75?1.2:0,whiff:.5})])());
+   else if(d<2.1)swing(...(({jab:()=>[['punch',.3]],kick:()=>[['kick',.35]],string:()=>string(2+Math.floor(rn(0,3))),power:()=>[['power',.4]],up:()=>[['launch',.45]],over:()=>[['fpunch',.4]],sweep:()=>[['dkick',.4]],upper:()=>[['bpunch',.4]],round:()=>[['fkick',.4]],late:()=>[['wait',rn(.1,.35)],...string(1)]})[choose({jab:1.8,kick:1.4,string:2.8,late:1.3,up:.9,over:e.air?0:1.1,sweep:e.air?0:1.1,upper:e.air&&d<2?6:.6,round:.8,power:o.mt>=25&&(o.mt<75||Math.random()<.4)?1.3:0})])());
+   else if(d<2.75&&Math.random()<.5*hot)swing(...(({poke:()=>[['kick',.35]],long:()=>[['fkick',.4]],axe:()=>[['bkick',.4]],far:()=>[['power',.4]],whiff:()=>[['punch',.4]]})[choose({poke:3,long:1.3,axe:1,far:o.mt>=25&&o.mt<75?1.2:0,whiff:.5})])());
    else m.ht=rn(.08,.3)}}
 }
 function press(I,m){if(phase==='end'&&pt>1.8&&I===inp&&mode!=='cvc'){X.say('');X.setMe(me);showMenu(true);return}if(mode==='net'&&I===inp){net.press(m);return}feed(I,m)}
@@ -176,8 +183,14 @@ function draw(){for(const w in H){const o=S[w];if(!o)continue;o.lag+=(o.hp-o.lag
 const touch=()=>matchMedia('(pointer:coarse)').matches;
 function showMenu(again){if(again&&mode==='net'&&net.inRoom){phase='menu';MemeVoice.street(.35);menu.hidden=false;stage.classList.remove('playing','watch');rematch();return}phase='menu';MemeVoice.street(.35);menu.hidden=false;stage.classList.remove('playing','watch');const t=touch(),b=(k,x)=>`<button data-s="${k}">${x}</button>`;
  const top=!again?'Best of 3 rounds.':mode==='pvc'||mode==='net'?(winner===me?'You won!':'You lost.'):NAME[winner]+' won.';
- menu.innerHTML=`<div class="ttl">Meme Fighters</div><p>${top} Choose how to play.</p><div class="row">${b('pvc','Player vs computer')}${b('online','Play a friend online')}${t?'':b('pvp','Player vs player')}${b('cvc','Computer vs computer')}</div><p class="how">${t?'Hold your phone sideways to fight.':'Player vs player shares one keyboard.'}</p>${b('view','See the moves up close').replace('<button','<button class="lnk"')}`}
+ menu.innerHTML=`<div class="ttl">Meme Fighters</div><p>${top} Choose how to play.</p><div class="row">${b('pvc','Player vs computer')}${b('online','Play a friend online')}${t?'':b('pvp','Player vs player')}${b('cvc','Computer vs computer')}</div><p class="how">${t?'Hold your phone sideways to fight.':'Player vs player shares one keyboard.'}</p><div class="lnks">${b('moves','Move list').replace('<button','<button class="lnk"')}${installed()?'':b('app',iPhone()?'Get the iPhone app':'Install the app').replace('<button','<button class="lnk"')}${b('view','See the moves up close').replace('<button','<button class="lnk"')}</div>`}
 function choose(){MemeVoice.call('choose');const t=touch();menu.innerHTML=`<div class="ttl">Pick your fighter</div><div class="row"><button data-s="mason">Boss Mason</button><button data-s="bulalo">Bulalord</button></div><p class="how">${t?'Slide your left thumb to move. Up jumps, down crouches, away from the enemy blocks. Flick twice to dash. Hold down and punch to launch them, then keep tapping to hit them in the air. Knocked down? Push a side to roll. Blocking? Punch to shove them off.':'Move with the arrow keys or WASD. J punch, K kick, L power, I ultimate. Hold away to block. Tap toward or away twice to dash. Hold down and punch to launch them, then keep tapping to hit them in the air. Knocked down? Press a side to roll. Blocking? Punch to shove them off.'}</p><button class="lnk" data-s="back">Back</button>`}
+// iPhones install web games from the share menu; Android and desktop Chrome hand us a real install button
+let askInstall=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();askInstall=e});
+const installed=()=>navigator.standalone||matchMedia('(display-mode:standalone)').matches||matchMedia('(display-mode:fullscreen)').matches,iPhone=()=>/iPhone|iPad|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+function app(){if(askInstall){askInstall.prompt();askInstall=null;return}const sh='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v10h14V11h-1"/></svg>',L=iPhone()?[/FBAN|FBAV|Instagram|Messenger|TikTok|Line\//i.test(navigator.userAgent)?'Open this page in Safari first':'Open this page in Safari',`Tap Share ${sh} (it may be inside the ••• button)`,'Scroll down and tap Add to Home Screen','Keep Open as Web App on, then tap Add']:['Open the browser menu','Choose Install app, or Add to Home screen'];
+ menu.innerHTML=`<div class="ttl sm">${iPhone()?'Get the iPhone app':'Install the app'}</div><ol class="steps">${L.map(x=>`<li><span>${x}</span></li>`).join('')}</ol><p class="how">It opens full screen from its own icon. Fights against the computer work without internet.</p><button class="lnk" data-s="back">Back</button>`}
+function moves(){const r=(a,b)=>`<li><b>${a}</b><span>${b}</span></li>`;menu.innerHTML=`<div class="ttl sm">Move list</div><div class="mv"><ul>${r('Toward + punch','Slow heavy punch. Mason hits crouchers')}${r('Away + punch','Quick uppercut, stops jumpers')}${r('Down + punch','Launches them. Keep tapping in the air')}${r('Dash + punch','Shoulder tackle')}${r('Hit, then the other button','Combo, up to four hits')}</ul><ul>${r('Toward + kick','Roundhouse, pushes far')}${r('Away + kick','Axe kick from above')}${r('Down + kick','Sweep. They must block low')}${r('Dash + kick','Mason leaps, Bulalord slides')}${r('Away, or away + down','Block high, or block low')}</ul></div><button class="lnk" data-s="back">Back</button>`}
 function pair(){menu.innerHTML=`<div class="ttl">Player vs player</div><div class="two"><p><b>Boss Mason</b>Move: W A S D<br>F punch, G kick<br>H power, T ultimate</p><p><b>Bulalord</b>Move: arrow keys<br>J punch, K kick<br>L power, I ultimate</p></div><div class="row"><button data-s="go2">Fight</button></div><button class="lnk" data-s="back">Back</button>`}
 // ---- online: one friend makes a room, the other types its four letters or opens its link
 const net=MemeNet(),wbox=el('div','wait',stage);wbox.hidden=true;const wait=s=>{wbox.textContent=s;wbox.hidden=!s};let code='',copied=0;
@@ -189,7 +202,7 @@ function room(p){page('Room '+code.toUpperCase(),p,'<button data-s="ncopy">Copy 
 function rematch(){page(winner===me?'You won!':winner?'You lost.':'Draw!','Fight again?','<button data-s="nagain">Rematch</button>','nleave')}
 net.cb.state=s=>{if('wait'in s){wait(s.wait?'Waiting for your friend'+(s.secs>8?'. Tap Menu to stop.':'...'):'');return}if(phase==='menu'&&s.friend&&s.want&&menu.querySelector('[data-s=nagain]'))menu.querySelector('.big').textContent='Your friend wants a rematch!'};
 net.cb.start=w=>{wait('');start(w,'net')};
-net.cb.left=why=>{wait('');if(phase!=='menu'){live=false;phase='menu';slow=0;X.halt();S.mason=S.bulalo=undefined;reset();draw();stage.classList.remove('playing');menu.hidden=false}online(why==='full'?'That room already has two players.':why==='left'?'Your friend left the room.':'The connection was lost.')};
+net.cb.left=why=>{wait('');if(phase!=='menu'){live=false;phase='menu';slow=0;X.halt();S.mason=S.bulalo=undefined;reset();draw();stage.classList.remove('playing');menu.hidden=false}online(why==='old'?'One of you has an older version. Both close the game, open it again, then make a new room.':why==='full'?'That room already has two players.':why==='left'?'Your friend left the room.':'The connection was lost.')};
 const full=()=>{try{if(matchMedia('(pointer:coarse)').matches&&document.fullscreenEnabled&&!document.fullscreenElement)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape')).catch(()=>{})}catch(e){}};
 function onlineKey(k,b){if(k==='online'){MemeVoice.call('choose');online()}
  else if(k==='nmake')page('Pick your fighter','Your friend gets the other one.','<button data-s="nmason">Boss Mason</button><button data-s="nbulalo">Bulalord</button>','online');
@@ -199,7 +212,7 @@ function onlineKey(k,b){if(k==='online'){MemeVoice.call('choose');online()}
  else if(k==='nagain'){net.want();b.disabled=true;menu.querySelector('.big').textContent='Waiting for your friend...'}
  else if(k==='nleave'){net.leave();S.mason=S.bulalo=undefined;reset();showMenu(false)}
  else return false;return true}
-menu.onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;const k=b.dataset.s;if(onlineKey(k,b))return;if(k==='view'){close();return}if(k==='pvc'){choose();return}if(k==='pvp'){pair();return}if(k==='back'){showMenu(false);return}try{if(matchMedia('(pointer:coarse)').matches&&document.fullscreenEnabled&&!document.fullscreenElement)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape')).catch(()=>{})}catch(err){}if(k==='cvc')start('mason','cvc');else if(k==='go2')start('mason','pvp');else start(k)};
+menu.onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;const k=b.dataset.s;if(onlineKey(k,b))return;if(k==='moves'){moves();return}if(k==='app'){app();return}if(k==='view'){close();return}if(k==='pvc'){choose();return}if(k==='pvp'){pair();return}if(k==='back'){showMenu(false);return}try{if(matchMedia('(pointer:coarse)').matches&&document.fullscreenEnabled&&!document.fullscreenElement)document.documentElement.requestFullscreen().then(()=>screen.orientation&&screen.orientation.lock&&screen.orientation.lock('landscape')).catch(()=>{})}catch(err){}if(k==='cvc')start('mason','cvc');else if(k==='go2')start('mason','pvp');else start(k)};
 // ---- touch: a joystick that appears under the left thumb, four buttons under the right
 const flat=()=>{const p=matchMedia('(orientation:portrait) and (pointer:coarse)').matches&&on;document.body.classList.toggle('turned',p);return p};let turned=false,shown=false;
 function layout(){turned=flat();if(turned&&!shown){shown=true;turn.classList.add('on');setTimeout(()=>turn.classList.remove('on'),2600)}if(!turned)turn.classList.remove('on')}

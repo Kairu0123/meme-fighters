@@ -13,7 +13,7 @@ function hit(a,b,dx=0){u.subVectors(a.q,a.p);v.subVectors(b.q,b.p);w.subVectors(
  A.copy(a.p).addScaledVector(u,s);B.copy(b.p).addScaledVector(v,t);N.subVectors(A,B);N.x+=dx;const l=N.length();ts=s;tt=t;const r=a.r0+(a.r1-a.r0)*s+b.r0+(b.r1-b.r0)*t;if(l>1e-6)N.multiplyScalar(1/l);else N.set(0,0,1);return r-l}
 // how far to slide a sideways (along the street) so that nothing overlaps b
 // a striking limb turns solid when it lands, so the push happens at the hit and not before it
-const live=f=>{const s=f.step;if(!(s&&s.hit&&!f.landed))return shapes(f);const r=f.move==='kick'?/^(thigh|shin|foot)/:/^(uarm|farm|fist)/;return shapes(f).filter(c=>!r.test(c.n))};
+const live=f=>{const s=f.step;if(!(s&&s.hit&&!f.landed))return shapes(f);const r=(MemeRig.KIND[f.move]||f.move)==='kick'?/^(thigh|shin|foot)/:/^(uarm|farm|fist)/;return shapes(f).filter(c=>!r.test(c.n))};
 function gap(fa,fb,dir){const a=live(fa),b=live(fb);let dx=0;for(let k=0;k<6;k++){let best=0;for(const p of a)for(const q of b){const d=hit(p,q,dx);if(d>.004){const nx=N.x*dir,rest=Math.sqrt(Math.max(0,1-nx*nx)),l=(p.r0+(p.r1-p.r0)*ts+q.r0+(q.r1-q.r0)*tt),dist=l-d,need=Math.sqrt(Math.max(0,l*l-dist*dist*rest*rest))-dist*nx;if(need>best)best=need}}if(!best)break;dx+=dir*Math.min(best,.5)}return dx}
 function worst(fa,fb){let m=0,n='';for(const p of place(fa))for(const q of place(fb)){const d=hit(p,q);if(d>m){m=d;n=p.n+'>'+q.n}}return[m,n]}
 // keep a fighter's own forearms and fists out of their chest, head, thighs and the other arm

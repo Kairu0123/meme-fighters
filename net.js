@@ -25,7 +25,7 @@ window.MemeNet=function(){
   if(opp&&!q&&!P.some(p=>p.peer===opp)){gone('left');return}
   if(!q){q=o.find(p=>host?p.presence.d.h===0:p.presence.d.h===1);if(!q)return;if(!host&&q.presence.d.o==='taken'){gone('full');return}opp=q.peer}
   read(q.presence.d)}
- function read(d){if(d===od)return;od=d;if(typeof d.p==='number'&&d.p!==seen[0])seen=[d.p,now()];
+ function read(d){if(d===od)return;if(d.v&&window.MF_V&&d.v!==window.MF_V){gone('old');return}od=d;if(typeof d.p==='number'&&d.p!==seen[0])seen=[d.p,now()];
   if(Array.isArray(d.e)&&d.e[0]>0){const r=now()-d.e[0]-(+d.e[1]||0);if(r>=0&&r<5000&&d.e[0]!==got){got=d.e[0];rtt.push(r);if(rtt.length>12)rtt.shift()}}
   if(!host&&(d.f==='mason'||d.f==='bulalo'))pick=d.f==='mason'?'bulalo':'mason';
   if(on&&d.n===n&&typeof d.i==='string'&&d.i.length<=400&&Number.isInteger(d.t)&&d.t>=0){for(let k=0;k<d.i.length;k++)if(d.t+k>=t)inn[d.t+k]=d.i[k];while(inn[need]!==undefined)need++;
@@ -40,7 +40,7 @@ window.MemeNet=function(){
  function want(){armed=now();push(true);maybe()}
  // everything the friend still needs, whole every time, so a lost message costs nothing
  function push(force){if(!room)return;const T=now();if(!force&&T-lastSend<(on?24:150))return;lastSend=T;if(on&&ack>outAt){out=out.slice(ack-outAt);outAt=ack}
-  const d={h:host?1:0,r:armed?n:n-1,p:T,e:[seen[0],T-seen[1]]};if(host){d.f=pick;d.o=''}if(on){d.n=n;d.t=outAt;d.i=out.slice(0,360);d.k=need;d.w=stalls;if(host&&hist.c)d.c=hist.c}room.presence({d}).catch(()=>{})}
+  const d={v:window.MF_V,h:host?1:0,r:armed?n:n-1,p:T,e:[seen[0],T-seen[1]]};if(host){d.f=pick;d.o=''}if(on){d.n=n;d.t=outAt;d.i=out.slice(0,360);d.k=need;d.w=stalls;if(host&&hist.c)d.c=hist.c}room.presence({d}).catch(()=>{})}
  setInterval(()=>{if(room){push();maybe()}},50);
  const snap=S=>{const a=S.mason,b=S.bulalo;return[a.x,a.y,a.hp,a.mt,b.x,b.y,b.hp,b.mt].map(v=>Math.round(v*1e4)/1e4)};
  function frame(ms,X){G=X.G;const free=G.phase==='end'||G.phase==='menu';if(G.phase==='menu'){on=false;armed=0;n++;X.step(ms/1000);push(true);return}
